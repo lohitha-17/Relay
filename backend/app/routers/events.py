@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from kombu.exceptions import OperationalError
 from redis.exceptions import RedisError
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.app.database import get_db
@@ -45,9 +46,22 @@ def publish_event(
     if len(endpoints) != len(endpoint_ids):
         raise HTTPException(status_code=422, detail="One or more endpoint IDs do not exist")
 
-    event = Event(event_type=event_data.event_type.strip(), payload=event_data.payload)
+    event = Event(id=event_data.id, event_type=event_data.event_type, payload=event_data.payload)
     session.add(event)
-    session.flush()
+    # The event primary key arbitrates concurrent retries, even across API processes.
+    try:
+        session.flush()
+    except IntegrityError:
+        session.rollback()
+        existing = session.get(Event, event_data.id) if event_data.id else None
+        if existing is None:
+            raise
+        if (existing.event_type != event_data.event_type
+                or existing.payload != event_data.payload
+                or {d.endpoint_id for d in existing.deliveries} != endpoint_ids):
+            raise HTTPException(409, "Event ID already used for a different publication") from None
+        return existing
+
     deliveries = [
         Delivery(event_id=event.id, endpoint_id=endpoint.id, status="queued")
         for endpoint in endpoints

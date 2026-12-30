@@ -33,6 +33,10 @@ services:
       context: .
       dockerfile: Dockerfile
     command: ["uvicorn", "backend.demo_receiver:app", "--host", "0.0.0.0", "--port", "9000"]
+    environment:
+      BOOKING_RECEIPTS_DB: ${BOOKING_RECEIPTS_DB:-/receipts/bookings.sqlite}
+    volumes:
+      - relay-receipts:/receipts
     expose:
       - "9000"
     healthcheck:
@@ -96,3 +100,4 @@ services:
 volumes:
   relay-postgres-data:
   relay-redis-data:
+  relay-receipts:

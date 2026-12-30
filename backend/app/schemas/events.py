@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EventPublish(BaseModel):
+    id: uuid.UUID | None = None
     event_type: str = Field(min_length=1, max_length=120)
     payload: dict[str, Any]
     endpoint_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)

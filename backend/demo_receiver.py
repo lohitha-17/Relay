@@ -1,5 +1,9 @@
+import os
+import sqlite3
 import threading
 import time
+from contextlib import closing
+from uuid import UUID
 
 from fastapi import FastAPI, Header, Response
 
@@ -43,3 +47,18 @@ def slow() -> dict[str, str]:
 @app.post("/permanent-failure")
 def permanent_failure() -> Response:
     return Response(status_code=400, content="permanent failure")
+
+
+@app.post("/bookings")
+def receive_booking(event: dict, event_id: UUID = Header(alias="X-Relay-Event-Id")) -> Response:
+    """Persist one receipt, then simulate a lost acknowledgement on the first attempt."""
+    if event.get("type") != "booking.confirmed" or event.get("id") != str(event_id):
+        return Response(status_code=400)
+    with closing(sqlite3.connect(os.environ["BOOKING_RECEIPTS_DB"], timeout=2)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS receipts (event_id TEXT PRIMARY KEY)")
+        inserted = db.execute(
+            "INSERT INTO receipts VALUES (?) ON CONFLICT DO NOTHING", (str(event_id),)
+        ).rowcount
+    if inserted:
+        return Response(status_code=503, content="receipt saved; retry expected")
+    return Response(status_code=200, content="already received")

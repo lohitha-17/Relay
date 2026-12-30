@@ -312,3 +312,25 @@ See [docs/architecture.md](docs/architecture.md) for additional processing and
 delivery-guarantee notes, [docs/demo-guide.md](docs/demo-guide.md) for a
 three-minute walkthrough, and [docs/interview-preparation.md](docs/interview-preparation.md)
 for implementation-specific interview preparation.
+
+## SeatFlow integration
+
+Start the updated stack with `docker compose up --build -d --wait --wait-timeout 90`
+and run `npm --prefix frontend run dev`. Follow the **Relay booking notifications**
+section in SeatFlow's README to register `http://demo-receiver:9000/bookings`
+and send a simulated paid booking. At http://localhost:5174 open **Events** or
+search **Deliveries** for `booking.confirmed` and open its attempt history.
+
+`POST /api/v1/events` accepts an optional producer UUID in `id`. Matching repeats
+return the original event with HTTP 202 and no additional deliveries. Changing
+the type, payload or endpoint set for that UUID returns 409. Omitting it keeps
+server-generated IDs. SeatFlow sends only the booking UUID, show ID (`event_id`),
+seats, amount in cents, currency and confirmation timestamp in the payload.
+
+The local `/bookings` receiver stores one receipt per event UUID in the
+`relay-receipts` volume and deliberately returns 503 after the first insert.
+A retry returns 200 without another insert. For a replay demo, run
+`MAX_DELIVERY_ATTEMPTS=1 docker compose up -d --no-deps worker` before repeating
+the SeatFlow fixture. It invokes the dashboard's replay API on failure. Restore
+normal retries with `docker compose up -d --no-deps worker`. Other receivers
+should persist the event ID atomically with their own business changes.

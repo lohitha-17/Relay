@@ -133,3 +133,21 @@ def test_dashboard_and_delivery_filters_use_stored_records(client):
     filtered = client.get("/api/v1/deliveries?status=queued&search=invoice")
     assert filtered.status_code == 200
     assert len(filtered.json()) == 1
+
+
+def test_idempotent_publication(client, monkeypatch):
+    queued = []
+    monkeypatch.setattr("backend.app.routers.events.deliver_webhook.delay", queued.append)
+    body = {"id": str(uuid.uuid4()), "event_type": "booking.confirmed",
+            "payload": {"event_id": 10}, "endpoint_ids": [create_endpoint(client)["id"]]}
+    path = "/api/v1/events"
+    original = client.post(path, json=body)
+    assert original.status_code == 202
+    assert original.json()["id"] == body["id"]
+    assert client.post(path, json=body).json() == original.json()
+    assert len(client.get(path, params={"search": "booking.confirmed"}).json()) == 1
+    assert len(client.get(f"{path}/{body['id']}/deliveries").json()) == 1
+    for change in ({"payload": {}}, {"event_type": "other"},
+                   {"endpoint_ids": [create_endpoint(client)["id"]]}):
+        assert client.post(path, json=body | change).status_code == 409
+    assert len(queued) == 1
